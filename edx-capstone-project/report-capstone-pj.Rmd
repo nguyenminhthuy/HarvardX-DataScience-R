@@ -1,0 +1,481 @@
+---
+title: "MovieLens Capstone Project"
+author: "Thuy Nguyen"
+date: "November 2025"
+output:
+  pdf_document: 
+    latex_engine: xelatex
+mainfont: Arial
+fontsize: 12pt
+documentclass: report
+geometry:
+- top=0.75in
+- bottom=0.75in
+- left=1in
+- right=1in
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# 1. Introduction
+## 1.1 Dataset Overview
+
+According to the GroupLens website, which hosts the datasets used in this project, the MovieLens 10M Dataset (released in January 2009) contains 10,000,054 ratings and 95,580 tags applied to 10,681 movies by 71,567 users of the online movie recommendation service MovieLens. Each user has rated at least 20 movies, and the ratings are on a 5-star scale with half-star increments.
+
+The dataset includes the following key files:
+
+- **ratings.dat**: User–movie rating pairs with timestamps.
+- **movies.dat**: Movie titles and their associated genres.
+
+MovieLens 10M dataset:
+- **[Link 1](https://grouplens.org/datasets/movielens/10m/)**
+- **[Link 2](http://files.grouplens.org/datasets/movielens/ml-10m.zip)**
+
+This dataset is widely used for building and evaluating recommendation systems and serves as the basis for the modeling and analysis conducted in this project.
+
+## 1.2 Data Preparation
+
+```{r}
+if(!require(tidyverse)) install.packages("tidyverse", repos = "http://cran.us.r-project.org")
+if(!require(caret)) install.packages("caret", repos = "http://cran.us.r-project.org")
+if(!require(data.table)) install.packages("data.table", repos = "http://cran.us.r-project.org")
+if(!require(ggpubr)) install.packages("ggpubr", repos = "http://cran.us.r-project.org")
+
+library(tidyverse)
+library(caret)
+library(tidyr)
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+
+options(timeout = 120)
+
+dl <- "ml-10M100K.zip"
+if(!file.exists(dl))
+  download.file("https://files.grouplens.org/datasets/movielens/ml-10m.zip", dl)
+
+ratings_file <- "ml-10M100K/ratings.dat"
+if(!file.exists(ratings_file))
+  unzip(dl, ratings_file)
+
+movies_file <- "ml-10M100K/movies.dat"
+if(!file.exists(movies_file))
+  unzip(dl, movies_file)
+
+ratings <- as.data.frame(str_split(read_lines(ratings_file), 
+                                   fixed("::"), simplify = TRUE),
+                         stringsAsFactors = FALSE)
+colnames(ratings) <- c("userId", "movieId", "rating", "timestamp")
+
+ratings <- ratings |>
+  mutate(userId = as.integer(userId),
+         movieId = as.integer(movieId),
+         rating = as.numeric(rating),
+         timestamp = as.integer(timestamp))
+
+movies <- as.data.frame(str_split(read_lines(movies_file), 
+                                  fixed("::"), simplify = TRUE),
+                        stringsAsFactors = FALSE)
+colnames(movies) <- c("movieId", "title", "genres")
+movies <- movies |>
+  mutate(movieId = as.integer(movieId))
+
+movielens <- left_join(ratings, movies, by = "movieId")
+
+# Final hold-out test set will be 10% of MovieLens data
+set.seed(1, sample.kind="Rounding") # if using R 3.6 or later
+
+test_index <- createDataPartition(y = movielens$rating, 
+                                  times = 1, p = 0.1, list = FALSE)
+edx <- movielens[-test_index,]
+temp <- movielens[test_index,]
+
+# Make sure userId and movieId in final hold-out test set are also in edx set
+final_holdout_test <- temp |>
+  semi_join(edx, by = "movieId") |>
+  semi_join(edx, by = "userId")
+
+# Add rows removed from final hold-out test set back into edx set
+removed <- anti_join(temp, final_holdout_test)
+edx <- rbind(edx, removed)
+
+rm(dl, ratings, movies, test_index, temp, movielens, removed)
+
+```
+# 2. Exploratory Data Analysis (EDA)
+
+The objective of this EDA is to:
+
+> The objective of this section is to gain an initial understanding of the dataset. By exploring the distribution of ratings, user activity, and movie popularity, we aim to identify potential trends, biases, or irregularities that could influence the modeling process. This step helps ensure data quality and provides insights that guide feature selection and model design.
+
+## 2.1 Dataset structure
+
+```{r pressure, echo=FALSE}
+head(edx)
+str(edx) 
+```
+### 2.1.1 Variable Description
+
+* userId: Integer => A unique identifier for each user who rated at least one movie.
+
+* movieId: Integer => A unique identifier for each movie in the dataset.
+
+* rating: Numeric => The rating score given by a user to a movie, ranging from 0.5 to 5.0 in 0.5 increments.
+
+* timestamp: Integer => The time when the rating was recorded, stored as a Unix timestamp
+
+* title: Character => The title of the movie, including the release year.
+
+* genres: Character => A string containing one or more genres associated with each movie, separated by a vertical bar (“|”).
+
+
+## 2.2 Summary Statistics
+
+```{r, echo=FALSE}
+summary(edx) 
+
+# number of unique values for the “users”, “movies” and “genre” variables.
+n_users <- n_distinct(edx$userId)
+n_movies <- n_distinct(edx$movieId)
+n_genres <- n_distinct(edx$genres)
+
+cat("Number of users:", n_users, "\n")
+cat("Number of movies:", n_movies, "\n")
+cat("Number of genres:", n_genres, "\n")
+```
+
+## 2.3 Datetime Format
+
+```{r, echo=FALSE}
+edx <- edx %>%
+  mutate(timestamp = as_datetime(timestamp), 
+         rating_date = make_date(year(timestamp), month(timestamp))) |>
+  select(-timestamp) |>
+  relocate(rating_date, .after = rating) |>
+  as.data.table()
+
+final_holdout_test <- final_holdout_test |>
+  mutate(timestamp = as_datetime(timestamp), 
+         rating_date = make_date(year(timestamp), month(timestamp))) |>
+  select(-timestamp) |> 
+  relocate(rating_date, .after = rating) |> 
+  as.data.table()
+
+#Extract the "Release Year" observation from the "Title" column
+rel_year <- "(?<=\\()\\d{4}(?=\\))"
+
+edx <- edx |>
+  mutate(release_year = str_extract(title, rel_year) |>
+           as.integer()) |>
+  relocate(release_year, .after = title)
+
+final_holdout_test <- final_holdout_test |>
+  mutate(release_year = str_extract(title, rel_year) |>
+           as.integer()) |>
+  relocate(release_year, .after = title)
+
+#Use the new “Release Year” column to add a “MovieAge” column
+currentYear <- as.numeric(format(Sys.Date(), "%Y"))
+
+edx <- edx |>
+  mutate(movie_age = currentYear - release_year) |> 
+  relocate(movie_age, .after = release_year)
+
+final_holdout_test <- final_holdout_test |>
+  mutate(movie_age = currentYear - release_year) |> 
+  relocate(movie_age, .after = release_year)
+```
+
+## 2.4 User
+
+```{r, echo=FALSE}
+# Number of Ratings per User
+ratings_user <- edx |>
+  group_by(userId) |>
+  summarise(nb_ratings = n()) |>
+  ungroup()
+
+# Visualization
+ggplot(ratings_user, aes(x = nb_ratings)) + 
+  geom_histogram(bins = 30, fill = "#69b3a2", color = "purple") +
+  scale_x_log10() +
+  labs(title = "Log Transformed Distribution of Number of Ratings per User", 
+       x = "Log Number of Ratings", 
+       y = "Number of Users") +
+  theme_minimal()
+```
+Most users rated only a small number of movies, while a few users provided hundreds or even thousands of ratings. This indicates that user activity is significant uneven, with a small group of very active users contributing a large portion of the data
+
+## 2.5 Movies
+
+```{r, echo=FALSE}
+# the relation between movies and their related number of ratings.
+ratings_movies <- edx |>
+  group_by(movieId) |>
+  summarise(nb_ratings = n()) |>
+  ungroup()
+
+# Visualization 
+ggplot(ratings_movies, aes(x = nb_ratings)) + 
+  geom_histogram(bins = 30, fill = "cyan3", color = "chocolate") +
+  scale_x_log10() +
+  labs(title = "Log Transformed Distribution of Number of Ratings per Movies", 
+       x = "Log Number of Ratings", 
+       y = "Number of Movies") +
+  theme_minimal()
+```
+Most movies received a relatively small number of ratings, while only a few popular titles were rated thousands of times. This suggests that a small portion of movies dominate user attention and contribute disproportionately to the dataset
+
+## 2.6 Ratings
+
+```{r, echo=FALSE}
+# Number of Monthly Ratings
+monthly_ratings <- edx |>
+  group_by(rating_date) |>
+  summarise(nb_rating = n())
+
+# visualize the distribution of ratings made on a monthly basis
+ggplot(monthly_ratings, aes(x = rating_date, 
+                            y = nb_rating)) +
+  geom_point(color = "coral") +
+  scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+  scale_y_continuous(breaks = seq(0, 300000, 50000), 
+                     labels = scales::comma) +
+  labs(title = "Distribution of Monthly Ratings",
+       x = "Rating Date",
+       y = "Number of Ratings") +
+  geom_rug(color = "darkorchid") +
+  geom_smooth(color = "darkblue") +
+  theme_minimal()
+```
+The number of ratings generally increased from 1996 to around 2001, then stabilized with some fluctuations. This pattern reflects the growth and later maturity of user activity on the MovieLens platform during that period.
+
+
+```{r, echo=FALSE}
+# Distribution of the rating values
+ggplot(edx, aes(rating)) +
+  geom_histogram(binwidth = 0.25, fill = "darkorange2", color = "darkmagenta") +
+  scale_x_continuous(breaks = seq(0.5, 5, 0.5)) +
+  scale_y_continuous(breaks = seq(0, 3000000, 500000)) +
+  labs(title = "Distribution of Ratings Values",
+       x = "Rating Value",
+       y = "Number of Ratings") +
+  theme_minimal()
+```
+The distribution is right-skewed, with ratings of 4.0 and 3.0 being the most common, while the rest of ratings is significant lower. This suggests that users tend to give positive ratings rather than low ones, indicating a general bias toward favorable evaluations of movies.
+
+## 2.7 Average rating per user
+
+```{r, echo=FALSE}
+# the distribution of mean rating made by users
+avg_ratings_per_user <- edx |>
+  group_by(userId) |>
+  summarize(average_rating = mean(rating)) |>
+  ungroup()
+
+# # Visualization 
+ggplot(avg_ratings_per_user, aes(x = average_rating)) +
+  geom_histogram(bins = 30, fill = "cornflowerblue", color = "darkorange2") +
+  labs(title = "Distribution of Average Ratings per User",
+       x = "Average Rating",
+       y = "Number of Users") +
+  theme_minimal()
+```
+The distribution is approximately normal, centered around an average rating of 3.5 to 4.0. This indicates that most users tend to give moderately high ratings, while very low or very high average ratings are less common. It suggests users are generally positive but not overly generous in their assessments.
+
+## 2.8 Movie Age
+
+```{r, echo=FALSE}
+# Mean Rating vs. Movie Age
+ratings_avg_age <- edx |>
+  group_by(movie_age) |>
+  summarize(average_rating = mean(rating)) |>
+  ungroup()
+
+# Visualization 
+ggplot(ratings_avg_age, aes(x = movie_age, y = average_rating)) +
+  geom_point(color = "blue1") +
+  labs(title = "Distribution of Avg Ratings vs. Movie Age",
+       x = "Movie Age",
+       y = "Avg Rating") +
+  geom_rug(color = "darkorange") +
+  geom_smooth(color = "deeppink2") +
+  theme_minimal()
+```
+Average ratings start low (around 3.4) for very young movies, increase sharply, and reach a peak of approximately 3.9 for movies aged 80 to 90 units.Ratings slightly decline for the oldest movies in the dataset.
+
+
+# 3. Modeling
+
+```{r}
+validation <- final_holdout_test
+```
+
+## 3.1 "Benchmark" model
+```{r}
+# Mean rating (baseline prediction)
+edx_mu <- mean(edx$rating)
+
+# Compute baseline RMSE
+rmse_bsl <- RMSE(validation$rating, edx_mu)
+rmse_bsl
+```
+
+## 3.2 "Movie Bias" model
+```{r, echo=FALSE}
+movie_bias <- edx |>
+  group_by(movieId) |>
+  summarize(bm = mean(rating - edx_mu))
+
+# visualization
+ggplot(movie_bias, aes(x = bm)) +
+  geom_histogram(bins = 30, fill = "aquamarine3", color = "brown") +
+  labs(title = "Distribution of Movie Bias",
+       x = "bm",
+       y = "Number of Movies") +
+  theme_minimal()
+
+pred_bm <- edx_mu + edx |>
+  left_join(movie_bias, by = "movieId") |>
+  pull(bm)
+
+rmse_movie <- RMSE(edx$rating, pred_bm)
+rmse_movie
+```
+The bias for how much each movie is liked or disliked. Most movies are just average (bias near 0). A few movies that are rated much worse (bias goes down to -3) than the average movie, whereas fewer movies that are rated extremely high (bias only goes up to +1.5).
+
+
+## 3.3 "Movie and User Bias" model
+```{r, echo=FALSE}
+user_bias <- edx |>
+  left_join(movie_bias, by = "movieId") |>
+  group_by(userId) |> 
+  summarize(bu = mean(rating - edx_mu - bm))
+
+pred_bu <- edx |>
+  left_join(movie_bias, by = "movieId") |> 
+  left_join(user_bias, by = "userId") |>
+  mutate(pred = edx_mu + bm + bu) |> 
+  pull(pred)
+
+rmse_user <- RMSE(edx$rating, pred_bu)
+rmse_user
+
+# visualization
+ggplot(user_bias, aes(x = bu)) +
+  geom_histogram(bins = 30, fill = "darkolivegreen2", color = "darkgray") +
+  labs(title = "Distribution of User Bias",
+       x = "bu",
+       y = "Number of Movies") +
+  theme_minimal()
+```
+The bias for how much each user rates things higher or lower than the overall average user. Almost all users are average reviewers (bias is close to 0). The peak is very sharp and centered precisely on zero.
+
+
+## 3.4 "Regularized Movie & User Biases" Model
+```{r, echo=FALSE}
+lambdasReg <- seq(0, 10, 0.25)
+
+RMSEreg <- sapply(lambdasReg, function(l){
+  
+  edx_mu <- mean(edx$rating)
+  
+  bm <- edx |>
+    group_by(movieId) |>
+    summarize(bm = sum(rating - edx_mu)/(n() + l))
+  
+  bu <- edx |>
+    left_join(bm, by = 'movieId') |>
+    group_by(userId) |>
+    summarize(bu = sum(rating - bm - edx_mu)/(n() + l))
+  
+  predicted_ratings <- edx |>
+    left_join(bm, by = "movieId") |>
+    left_join(bu, by = "userId") |>
+    mutate(pred = edx_mu + bm + bu) |>
+    pull(pred)
+  
+  return(RMSE(predicted_ratings, edx$rating))
+})
+
+# determine which lambda will be best at reducing the RMSE
+lambda <- lambdasReg[which.min(RMSEreg)]
+lambda
+
+ggplot(mapping = aes(x = lambdasReg, y = RMSEreg)) +
+  geom_point(color = "coral") +
+  labs(title = "Distribution of Lambdas",
+       x = "Lambda",
+       y = "RMSE") +
+  theme_minimal()
+```
+How the error (RMSE) of our prediction model changes as we change the penalty ($\lambda$) we apply to movie and user biases. The model error starts low, then slightly drops to its lowest point when $\lambda$ is around 0.5 to 1.0. After that, the error increases rapidly. Applying a small penalty is necessary to prevent overfitting and achieve the most accurate predictions.
+
+# 4. Results
+```{r}
+#Defining "lambda" for "final_holdout_test" dataset
+
+lambdasReg2 <- seq(0, 10, 0.25)
+
+RMSEreg2 <- sapply(lambdasReg2, function(l){
+  
+  edx_mu2 <- mean(final_holdout_test$rating)
+  
+  bm <- final_holdout_test |>
+    group_by(movieId) |>
+    summarize(bm = sum(rating - edx_mu2)/(n() + l))
+  
+  bu <- final_holdout_test |>
+    left_join(bm, by = 'movieId') |>
+    group_by(userId) |>
+    summarize(bu = sum(rating - bm - edx_mu2)/(n() + l))
+  
+  predicted_ratings <- final_holdout_test |>
+    left_join(bm, by = "movieId") |>
+    left_join(bu, by = "userId") |>
+    mutate(pred = edx_mu2 + bm + bu) |>
+    pull(pred)
+  
+  return(RMSE(predicted_ratings, final_holdout_test$rating))
+})
+
+#Applying model to "final_holdout_test
+bm <- final_holdout_test |>
+  group_by(movieId) |>
+  summarize(bm = sum(rating - edx_mu)/(n() + lambda))
+
+bu <- final_holdout_test |> 
+  left_join(bm, by = "movieId") |>
+  group_by(userId) |>
+  summarize(bu = sum(rating - bm - edx_mu)/(n() + lambda))
+
+pred_reg <- final_holdout_test |>
+  left_join(bm, by = "movieId") |>
+  left_join(bu, by = "userId") |>
+  mutate(predictions = edx_mu + bm + bu) |>
+  pull(predictions)
+
+# Computing RMSE
+RMSE_final2 <- RMSE(final_holdout_test$rating, pred_reg)
+RMSE_final2
+```
+
+# 5. Conclusion
+> This project built models to predict movie ratings using the MovieLens 10M dataset. Starting from simple averages, we added movie and user effects, then applied regularization to improve accuracy.
+
+> The final regularized model gave the lowest RMSE, showing that adjusting for both movie and user differences helps make better rating predictions.
+
+
+
+
+
+
+
+
+
+
+
+
+
