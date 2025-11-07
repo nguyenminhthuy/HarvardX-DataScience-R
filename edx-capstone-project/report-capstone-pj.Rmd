@@ -22,9 +22,9 @@ knitr::opts_chunk$set(echo = TRUE)
 # 1. Introduction
 ## 1.1 Dataset Overview
 
-According to the GroupLens website, which hosts the datasets used in this project, the MovieLens 10M Dataset (released in January 2009) contains 10,000,054 ratings and 95,580 tags applied to 10,681 movies by 71,567 users of the online movie recommendation service MovieLens. Each user has rated at least 20 movies, and the ratings are on a 5-star scale with half-star increments.
+According to the GroupLens website, which hosts the datasets used in this project, the MovieLens 10M Dataset (released in January 2009) contains 10,000,054 ratings and 95,580 tags applied to 10,677 movies by 69,878 users of the online movie recommendation service MovieLens. Each user has rated at least 20 movies, and the ratings are on a 5-star scale with half-star increments.
 
-The dataset includes the following key files:
+The dataset includes the following files:
 
 - **ratings.dat**: User–movie rating pairs with timestamps.
 - **movies.dat**: Movie titles and their associated genres.
@@ -119,15 +119,10 @@ str(edx)
 ### 2.1.1 Variable Description
 
 * userId: Integer => A unique identifier for each user who rated at least one movie.
-
 * movieId: Integer => A unique identifier for each movie in the dataset.
-
 * rating: Numeric => The rating score given by a user to a movie, ranging from 0.5 to 5.0 in 0.5 increments.
-
 * timestamp: Integer => The time when the rating was recorded, stored as a Unix timestamp
-
 * title: Character => The title of the movie, including the release year.
-
 * genres: Character => A string containing one or more genres associated with each movie, separated by a vertical bar (“|”).
 
 
@@ -201,12 +196,12 @@ ratings_user <- edx |>
 ggplot(ratings_user, aes(x = nb_ratings)) + 
   geom_histogram(bins = 30, fill = "#69b3a2", color = "purple") +
   scale_x_log10() +
-  labs(title = "Log Transformed Distribution of Number of Ratings per User", 
+  labs(title = "Ratings per User (log scale)", 
        x = "Log Number of Ratings", 
        y = "Number of Users") +
   theme_minimal()
 ```
-Most users rated only a small number of movies, while a few users provided hundreds or even thousands of ratings. This indicates that user activity is significant uneven, with a small group of very active users contributing a large portion of the data
+Most users only contributed a small number of ratings, while a small group of users provided hundreds or thousands of them. Overall, user activity is highly unbalanced, a few very active users are generating the majority of the data we have. 
 
 ## 2.5 Movies
 
@@ -221,12 +216,12 @@ ratings_movies <- edx |>
 ggplot(ratings_movies, aes(x = nb_ratings)) + 
   geom_histogram(bins = 30, fill = "cyan3", color = "chocolate") +
   scale_x_log10() +
-  labs(title = "Log Transformed Distribution of Number of Ratings per Movies", 
+  labs(title = "Ratings per Movies (log scale)", 
        x = "Log Number of Ratings", 
        y = "Number of Movies") +
   theme_minimal()
 ```
-Most movies received a relatively small number of ratings, while only a few popular titles were rated thousands of times. This suggests that a small portion of movies dominate user attention and contribute disproportionately to the dataset
+While the majority of movies received few ratings, a small set of well-known titles accounted for a huge number of total ratings. This uneven activity shows that a tiny fraction of movies provide the bulk of the data in our set.
 
 ## 2.6 Ratings
 
@@ -250,7 +245,7 @@ ggplot(monthly_ratings, aes(x = rating_date,
   geom_smooth(color = "darkblue") +
   theme_minimal()
 ```
-The number of ratings generally increased from 1996 to around 2001, then stabilized with some fluctuations. This pattern reflects the growth and later maturity of user activity on the MovieLens platform during that period.
+Ratings surged from 1996 through 2001, and then stabilized with some fluctuations. This pattern reflects the growth and later maturity of user activity on the MovieLens platform during that period.
 
 
 ```{r, echo=FALSE}
@@ -264,7 +259,7 @@ ggplot(edx, aes(rating)) +
        y = "Number of Ratings") +
   theme_minimal()
 ```
-The distribution is right-skewed, with ratings of 4.0 and 3.0 being the most common, while the rest of ratings is significant lower. This suggests that users tend to give positive ratings rather than low ones, indicating a general bias toward favorable evaluations of movies.
+The rating distribution is heavily weighted towards positive scores. 4-star and 3-star ratings are the most common, while ratings of 1.0 or 2.0 are significantly lower. This means users generally prefer to give positive ratings and are more likely to biased toward liking the movies they watch.
 
 ## 2.7 Average rating per user
 
@@ -278,12 +273,12 @@ avg_ratings_per_user <- edx |>
 # # Visualization 
 ggplot(avg_ratings_per_user, aes(x = average_rating)) +
   geom_histogram(bins = 30, fill = "cornflowerblue", color = "darkorange2") +
-  labs(title = "Distribution of Average Ratings per User",
+  labs(title = "Avg. Ratings per User",
        x = "Average Rating",
        y = "Number of Users") +
   theme_minimal()
 ```
-The distribution is approximately normal, centered around an average rating of 3.5 to 4.0. This indicates that most users tend to give moderately high ratings, while very low or very high average ratings are less common. It suggests users are generally positive but not overly generous in their assessments.
+The average ratings is well-balanced, peaking between 3.5 and 4.0. Users are generally positive when they rate movies but they avoid giving out too many perfect or extremely low scores.
 
 ## 2.8 Movie Age
 
@@ -297,14 +292,14 @@ ratings_avg_age <- edx |>
 # Visualization 
 ggplot(ratings_avg_age, aes(x = movie_age, y = average_rating)) +
   geom_point(color = "blue1") +
-  labs(title = "Distribution of Avg Ratings vs. Movie Age",
+  labs(title = "Avg. Ratings vs. Movie Age",
        x = "Movie Age",
-       y = "Avg Rating") +
+       y = "Avg. Rating") +
   geom_rug(color = "darkorange") +
   geom_smooth(color = "deeppink2") +
   theme_minimal()
 ```
-Average ratings start low (around 3.4) for very young movies, increase sharply, and reach a peak of approximately 3.9 for movies aged 80 to 90 units.Ratings slightly decline for the oldest movies in the dataset.
+New movies start with lower ratings (3.4); however, as they age, the ratings improve dramatically over time. The best ratings are given to movies in the 80-90 age range (~3.9), this trend then slightly drops
 
 
 # 3. Modeling
@@ -332,7 +327,7 @@ movie_bias <- edx |>
 # visualization
 ggplot(movie_bias, aes(x = bm)) +
   geom_histogram(bins = 30, fill = "aquamarine3", color = "brown") +
-  labs(title = "Distribution of Movie Bias",
+  labs(title = "Movie Bias Distribution",
        x = "bm",
        y = "Number of Movies") +
   theme_minimal()
@@ -344,7 +339,7 @@ pred_bm <- edx_mu + edx |>
 rmse_movie <- RMSE(edx$rating, pred_bm)
 rmse_movie
 ```
-The bias for how much each movie is liked or disliked. Most movies are just average (bias near 0). A few movies that are rated much worse (bias goes down to -3) than the average movie, whereas fewer movies that are rated extremely high (bias only goes up to +1.5).
+The movie bias indicates whether a movie is generally liked or disliked. The distribution shows that most movies are rated as average (bias is near 0). Additionally, a few movies that are rated much worse (bias decreases to -3) than the average movie, whereas fewer movies that are rated extremely high (bias only goes up to +1.5).
 
 
 ## 3.3 "Movie and User Bias" model
@@ -366,7 +361,7 @@ rmse_user
 # visualization
 ggplot(user_bias, aes(x = bu)) +
   geom_histogram(bins = 30, fill = "darkolivegreen2", color = "darkgray") +
-  labs(title = "Distribution of User Bias",
+  labs(title = "User Bias Distribution",
        x = "bu",
        y = "Number of Movies") +
   theme_minimal()
@@ -411,7 +406,7 @@ ggplot(mapping = aes(x = lambdasReg, y = RMSEreg)) +
        y = "RMSE") +
   theme_minimal()
 ```
-How the error (RMSE) of our prediction model changes as we change the penalty ($\lambda$) we apply to movie and user biases. The model error starts low, then slightly drops to its lowest point when $\lambda$ is around 0.5 to 1.0. After that, the error increases rapidly. Applying a small penalty is necessary to prevent overfitting and achieve the most accurate predictions.
+How the error (RMSE) of our prediction model changes as we change the penalty ($\lambda$) we apply to movie and user biases. The model error starts low, then slightly drops to its lowest point when $\lambda$ is around 0.5 to 1.0. After that, the error increases rapidly. Applying a small penalty is necessary to prevent over fitting and achieve the most accurate predictions.
 
 # 4. Results
 ```{r}
@@ -463,19 +458,6 @@ RMSE_final2
 ```
 
 # 5. Conclusion
-> This project built models to predict movie ratings using the MovieLens 10M dataset. Starting from simple averages, we added movie and user effects, then applied regularization to improve accuracy.
-
-> The final regularized model gave the lowest RMSE, showing that adjusting for both movie and user differences helps make better rating predictions.
-
-
-
-
-
-
-
-
-
-
-
+> This project built models to predict movie ratings using the MovieLens 10M dataset. We started from simple averages by adding movie and user effects, and finally applying regularization to improve accuracy. The final regularized model gave the lowest RMSE, providing that accounting for how different movies and users behave helps make better rating predictions.
 
 

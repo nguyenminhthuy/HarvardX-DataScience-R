@@ -65,9 +65,7 @@ movies <- as.data.frame(str_split(read_lines(movies_file),
                                   fixed("::"), simplify = TRUE),
                         stringsAsFactors = FALSE)
 colnames(movies) <- c("movieId", "title", "genres")
-movies <- movies %>%
-  mutate(movieId = as.integer(movieId))
-
+movies <- movies %>% mutate(movieId = as.integer(movieId))
 movielens <- left_join(ratings, movies, by = "movieId")
 
 # Final hold-out test set will be 10% of MovieLens data
@@ -101,11 +99,12 @@ summary(edx)
 n_users <- n_distinct(edx$userId)
 n_movies <- n_distinct(edx$movieId)
 n_genres <- n_distinct(edx$genres)
+n_title <- n_distinct(edx$title)
 
 cat("Number of users:", n_users, "\n")
 cat("Number of movies:", n_movies, "\n")
 cat("Number of genres:", n_genres, "\n")
-
+cat("Number of title:", n_title, "\n")
 # ============================
 # Convert the “timestamp” column to “datetime” format;
 # Extract the “Release Year” observation from the “Title” column.
@@ -162,7 +161,7 @@ ratings_user <- edx |>
 ggplot(ratings_user, aes(x = nb_ratings)) + 
   geom_histogram(bins = 30, fill = "#69b3a2", color = "purple") +
   scale_x_log10() +
-  labs(title = "Log Transformed Distribution of Number of Ratings per User", 
+  labs(title = "Ratings per User (log scale)", 
        x = "Log Number of Ratings", 
        y = "Number of Users") +
   theme_minimal()
@@ -170,7 +169,7 @@ ggplot(ratings_user, aes(x = nb_ratings)) +
 # ============================
 # MOVIES
 # ============================
-# the relation between movies and their related number of ratings.
+# the relationship between movies and their related number of ratings.
 ratings_movies <- edx |>
   group_by(movieId) |>
   summarise(nb_ratings = n()) |>
@@ -180,7 +179,7 @@ ratings_movies <- edx |>
 ggplot(ratings_movies, aes(x = nb_ratings)) + 
   geom_histogram(bins = 30, fill = "cyan3", color = "chocolate") +
   scale_x_log10() +
-  labs(title = "Log Transformed Distribution of Number of Ratings per Movies", 
+  labs(title = "Ratings per Movies (log scale)", 
        x = "Log Number of Ratings", 
        y = "Number of Movies") +
   theme_minimal()
@@ -229,7 +228,7 @@ avg_ratings_per_user <- edx %>%
 # # Visualization 
 ggplot(avg_ratings_per_user, aes(x = average_rating)) +
   geom_histogram(bins = 30, fill = "cornflowerblue", color = "darkorange2") +
-  labs(title = "Distribution of Average Ratings per User",
+  labs(title = "Avg. Ratings per User",
        x = "Average Rating",
        y = "Number of Users") +
   theme_minimal()
@@ -246,9 +245,9 @@ ratings_avg_age <- edx %>%
 # # Visualization 
 ggplot(ratings_avg_age, aes(x = movie_age, y = average_rating)) +
   geom_point(color = "blue1") +
-  labs(title = "Distribution of Avg Ratings vs. Movie Age",
+  labs(title = "Avg. Ratings vs. Movie Age",
        x = "Movie Age",
-       y = "Avg Rating") +
+       y = "Avg. Rating") +
   geom_rug(color = "darkorange") +
   geom_smooth(color = "deeppink2") +
   theme_minimal()
@@ -259,10 +258,9 @@ ggplot(ratings_avg_age, aes(x = movie_age, y = average_rating)) +
 validation <- final_holdout_test
 
 # ============================
-# "BENCHMARK" MODEL - BASELINE MODEL
-# naively predict all ratings as the average rating of the training set.
+# "BENCHMARK" MODEL
 
-# Mean rating (baseline prediction)
+# Mean rating 
 edx_mu <- mean(edx$rating)
 
 # Compute baseline RMSE
@@ -278,17 +276,18 @@ movie_bias <- edx %>%
 # visualization
 ggplot(movie_bias, aes(x = bm)) +
   geom_histogram(bins = 30, fill = "aquamarine3", color = "brown") +
-  labs(title = "Distribution of Movie Bias",
+  labs(title = "Movie Bias Distribution",
        x = "bm",
        y = "Number of Movies") +
   theme_minimal()
 
 pred_bm <- edx_mu + edx %>% 
   left_join(movie_bias, by = "movieId") %>% 
-  .$bm
+  pull(bm)
 
 rmse_movie <- RMSE(edx$rating, pred_bm)
 rmse_movie
+
 # ============================
 # MOVIE AND USER BIAS MODEL
 # ============================
@@ -301,7 +300,7 @@ pred_bu <- edx %>%
   left_join(movie_bias, by = "movieId") %>% 
   left_join(user_bias, by = "userId") %>% 
   mutate(pred = edx_mu + bm + bu) %>% 
-  .$pred
+  pull(pred)
 
 rmse_user <- RMSE(edx$rating, pred_bu)
 rmse_user
@@ -309,7 +308,7 @@ rmse_user
 # visualization
 ggplot(user_bias, aes(x = bu)) +
   geom_histogram(bins = 30, fill = "darkolivegreen2", color = "darkgray") +
-  labs(title = "Distribution of User Bias",
+  labs(title = "User Bias Distribution",
        x = "bu",
        y = "Number of Movies") +
   theme_minimal()
@@ -337,7 +336,7 @@ RMSEreg <- sapply(lambdasReg, function(l){
     left_join(bm, by = "movieId") %>%
     left_join(bu, by = "userId") %>%
     mutate(pred = edx_mu + bm + bu) %>%
-    .$pred
+    pull(pred)
   
   return(RMSE(predicted_ratings, edx$rating))
 })
@@ -377,7 +376,7 @@ RMSEreg2 <- sapply(lambdasReg2, function(l){
     left_join(bm, by = "movieId") %>%
     left_join(bu, by = "userId") %>%
     mutate(pred = edx_mu2 + bm + bu) %>%
-    .$pred
+    pull(pred)
   
   return(RMSE(predicted_ratings, final_holdout_test$rating))
 })
@@ -396,7 +395,7 @@ pred_reg <- final_holdout_test %>%
   left_join(bm, by = "movieId") %>%
   left_join(bu, by = "userId") %>%
   mutate(predictions = edx_mu + bm + bu) %>%
-  .$predictions
+  pull(predictions)
 
 # Computing RMSE
 RMSE_final2 <- RMSE(final_holdout_test$rating, pred_reg)
